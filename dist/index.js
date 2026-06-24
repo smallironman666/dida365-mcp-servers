@@ -125,7 +125,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         },
                         status: {
                             type: "number",
-                            description: "Task completion status (0: incomplete, 1: complete)",
+                            description: "Task status: -1 (abandoned), 0 (incomplete/normal), 2 (completed). NOTE: Dida365 OpenAPI does not document status=-1 but accepts it for marking a task as abandoned; status=1 is NOT valid (the completed value is 2).",
                         },
                     },
                     required: ["taskId"],
