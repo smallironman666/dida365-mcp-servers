@@ -55,11 +55,37 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         },
                         dueDate: {
                             type: "string",
-                            description: "Due date in ISO 8601 format (e.g., 2023-12-31T23:59:59Z)",
+                            description: "Due date in ISO 8601 format (e.g., 2023-12-31T23:59:59Z or 2026-06-30T15:59:59.000+0000)",
+                        },
+                        startDate: {
+                            type: "string",
+                            description: "Start date in ISO 8601 format (Dida365 typically sets startDate equal to dueDate when only one is given)",
                         },
                         priority: {
                             type: "number",
-                            description: "Priority level from 0 (none) to 5 (highest)",
+                            description: "Priority — valid values ONLY: 0 (none), 1 (low), 3 (medium), 5 (high). Other values are ignored by Dida365.",
+                        },
+                        tags: {
+                            type: "array",
+                            items: { type: "string" },
+                            description: "Tags applied to the task, e.g. ['waiting', 'deep']. Stored as-is in Dida365.",
+                        },
+                        repeatFlag: {
+                            type: "string",
+                            description: "RFC 5545 RRULE for recurring tasks, e.g. 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SU' = every Sunday.",
+                        },
+                        reminders: {
+                            type: "array",
+                            items: { type: "string" },
+                            description: "RFC 5545 trigger expressions, e.g. ['TRIGGER:PT0M'] = remind at due time, ['TRIGGER:-PT15M'] = 15 min before.",
+                        },
+                        timeZone: {
+                            type: "string",
+                            description: "IANA time zone, e.g. 'Asia/Shanghai', 'America/New_York'. Required for accurate dueDate interpretation on the client.",
+                        },
+                        isAllDay: {
+                            type: "boolean",
+                            description: "Whether the task is an all-day event (true) or has a specific time (false).",
                         },
                     },
                     required: ["title", "projectId"],
@@ -119,13 +145,39 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                             type: "string",
                             description: "New due date in ISO 8601 format",
                         },
+                        startDate: {
+                            type: "string",
+                            description: "Start date in ISO 8601 format",
+                        },
                         priority: {
                             type: "number",
-                            description: "Updated priority level (0-5)",
+                            description: "Priority — valid values ONLY: 0 (none), 1 (low), 3 (medium), 5 (high). Other values are ignored by Dida365.",
                         },
                         status: {
                             type: "number",
                             description: "Task status: -1 (abandoned), 0 (incomplete/normal), 2 (completed). NOTE: Dida365 OpenAPI does not document status=-1 but accepts it for marking a task as abandoned; status=1 is NOT valid (the completed value is 2).",
+                        },
+                        tags: {
+                            type: "array",
+                            items: { type: "string" },
+                            description: "Replace the task's tag list. Pass the full desired array (existing tags are NOT auto-merged).",
+                        },
+                        repeatFlag: {
+                            type: "string",
+                            description: "RFC 5545 RRULE for recurring tasks, e.g. 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SU'. Pass empty string to clear.",
+                        },
+                        reminders: {
+                            type: "array",
+                            items: { type: "string" },
+                            description: "RFC 5545 trigger expressions, e.g. ['TRIGGER:PT0M']. Replaces existing reminders.",
+                        },
+                        timeZone: {
+                            type: "string",
+                            description: "IANA time zone, e.g. 'Asia/Shanghai'.",
+                        },
+                        isAllDay: {
+                            type: "boolean",
+                            description: "Whether the task is an all-day event.",
                         },
                     },
                     required: ["taskId"],
@@ -410,8 +462,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                     task.content = args.content;
                 if (args.dueDate)
                     task.dueDate = args.dueDate;
+                if (args.startDate)
+                    task.startDate = args.startDate;
                 if (args.priority !== undefined)
                     task.priority = args.priority;
+                if (args.tags)
+                    task.tags = args.tags;
+                if (args.repeatFlag)
+                    task.repeatFlag = args.repeatFlag;
+                if (args.reminders)
+                    task.reminders = args.reminders;
+                if (args.timeZone)
+                    task.timeZone = args.timeZone;
+                if (args.isAllDay !== undefined)
+                    task.isAllDay = args.isAllDay;
                 const response = await dida365Api.post("/task", task);
                 return {
                     content: [
@@ -465,10 +529,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                     updateData.content = args.content;
                 if (args.dueDate)
                     updateData.dueDate = args.dueDate;
+                if (args.startDate)
+                    updateData.startDate = args.startDate;
                 if (args.priority !== undefined)
                     updateData.priority = args.priority;
                 if (args.status !== undefined)
                     updateData.status = args.status;
+                if (args.tags)
+                    updateData.tags = args.tags;
+                if (args.repeatFlag !== undefined)
+                    updateData.repeatFlag = args.repeatFlag;
+                if (args.reminders)
+                    updateData.reminders = args.reminders;
+                if (args.timeZone)
+                    updateData.timeZone = args.timeZone;
+                if (args.isAllDay !== undefined)
+                    updateData.isAllDay = args.isAllDay;
                 const response = await dida365Api.post(`/task/${taskId}`, updateData);
                 return {
                     content: [
