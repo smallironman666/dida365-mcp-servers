@@ -17,7 +17,7 @@ const dida365Api = axios.create({
     baseURL: DIDA365_BASE_URL,
     headers: {
         "Content-Type": "application/json",
-        Authorization: DIDA365_TOKEN,
+        Authorization: `Bearer ${DIDA365_TOKEN}`,
     },
 });
 // 创建服务器实例
