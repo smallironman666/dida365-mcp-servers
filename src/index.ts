@@ -337,7 +337,129 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     },
                     required: ["projectId"],
                 },
-            }
+            },
+            // ============ 以下 13 个工具为补齐 jacepark12 ticktick-mcp Python 版能力 ============
+            {
+                name: "get_task",
+                description: "Retrieve a specific task by project ID and task ID. Alias of get_task_by_projectId_and_taskId, kept for compatibility with the Python ticktick-mcp tool naming. Requires both IDs because Dida365 OpenAPI does not support task lookup by taskId alone.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        projectId: { type: "string", description: "The ID of the project containing the task (required)" },
+                        taskId: { type: "string", description: "The ID of the task to retrieve (required)" },
+                    },
+                    required: ["projectId", "taskId"],
+                },
+            },
+            {
+                name: "create_subtask",
+                description: "Create a sub-task under a parent task. Uses the same POST /task endpoint as create_task but adds parentId. Note: Dida365 'subtask' here means a child task linked by parentId — not a checklist item inside task.items.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        title: { type: "string", description: "Sub-task title (required)" },
+                        projectId: { type: "string", description: "ID of the project the parent task belongs to (required)" },
+                        parentId: { type: "string", description: "ID of the parent task (required)" },
+                        content: { type: "string", description: "Sub-task content/description" },
+                        dueDate: { type: "string", description: "Due date in ISO 8601 format" },
+                        priority: { type: "number", description: "Priority: 0(none), 1(low), 3(medium), 5(high)" },
+                    },
+                    required: ["title", "projectId", "parentId"],
+                },
+            },
+            {
+                name: "get_all_tasks",
+                description: "Retrieve all uncompleted tasks across all open projects. Implementation: GET /project to list projects, then GET /project/{id}/data per project (N+1 calls, sequential). Filters out projects where closed=true.",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "search_tasks",
+                description: "Search uncompleted tasks across all open projects by case-insensitive substring match on task title, content, and checklist item titles (task.items[*].title). Implementation is client-side filter over get_all_tasks results.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        searchTerm: { type: "string", description: "Substring to search (case-insensitive, required)" },
+                    },
+                    required: ["searchTerm"],
+                },
+            },
+            {
+                name: "get_overdue_tasks",
+                description: "Retrieve uncompleted tasks whose dueDate is strictly earlier than the current UTC timestamp. NOTE: this uses full-timestamp comparison, so a task due 23:59 today is NOT overdue until that moment passes (matches Python ticktick-mcp behavior for prompt compatibility).",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "get_tasks_due_today",
+                description: "Retrieve uncompleted tasks whose dueDate falls on today (UTC date-only comparison). Tasks already completed or without dueDate are excluded.",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "get_tasks_due_tomorrow",
+                description: "Retrieve uncompleted tasks whose dueDate falls on tomorrow (UTC date-only comparison).",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "get_tasks_due_in_days",
+                description: "Retrieve uncompleted tasks due exactly N days from today (UTC date-only, exact-day match, not <= range). days=0 means today, days=1 means tomorrow, etc.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        days: { type: "number", description: "Number of days from today, must be >= 0 (required)" },
+                    },
+                    required: ["days"],
+                },
+            },
+            {
+                name: "get_tasks_due_this_week",
+                description: "Retrieve uncompleted tasks whose dueDate falls within the next 7 days inclusive (today through today+7). Overdue tasks are excluded.",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "get_tasks_by_priority",
+                description: "Retrieve uncompleted tasks matching a specific priority value. Valid priorityId values are 0(none), 1(low), 3(medium), 5(high). Other values return an error.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        priorityId: { type: "number", description: "Priority filter: 0/1/3/5 (required)" },
+                    },
+                    required: ["priorityId"],
+                },
+            },
+            {
+                name: "get_engaged_tasks",
+                description: "GTD 'engaged' tasks — what to focus on right now. Returns uncompleted tasks matching: priority==5 (high) OR overdue OR due today. NOTE: 'engaged' is an MCP-invented label, not a Dida365 field.",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "get_next_tasks",
+                description: "GTD 'next' tasks — what to do soon. Returns uncompleted tasks matching: priority==3 (medium) OR due tomorrow. NOTE: 'next' is an MCP-invented label, not a Dida365 field.",
+                inputSchema: { type: "object", properties: {} },
+            },
+            {
+                name: "batch_create_tasks",
+                description: "Create multiple tasks in one MCP call. Implementation is sequential POST /task per item (Dida365 has no real batch endpoint and parallel POST may trigger rate-limit). Each task is validated independently (title + projectId required, priority must be 0/1/3/5, dueDate must be parseable). Returns {created: [...], failed: [{index, error}]} summary.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        tasks: {
+                            type: "array",
+                            description: "Array of task definitions to create",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    title: { type: "string" },
+                                    projectId: { type: "string" },
+                                    content: { type: "string" },
+                                    dueDate: { type: "string" },
+                                    priority: { type: "number" },
+                                },
+                                required: ["title", "projectId"],
+                            },
+                        },
+                    },
+                    required: ["tasks"],
+                },
+            },
         ],
     };
 });
@@ -540,6 +662,150 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 }
             }
 
+            // ============ 以下 13 个 case 为补齐 jacepark12 ticktick-mcp Python 版能力 ============
+            case "get_task": {
+                const projectId = args.projectId as string;
+                const taskId = args.taskId as string;
+                throwValidError(projectId, taskId);
+                const response: AxiosResponse = await dida365Api.get(`/project/${projectId}/task/${taskId}`);
+                return {
+                    content: [{ type: "text", text: `任务: ${JSON.stringify(response.data, null, 2)}` }],
+                };
+            }
+            case "create_subtask": {
+                const title = args.title as string;
+                const projectId = args.projectId as string;
+                const parentId = args.parentId as string;
+                if (!title) throw new McpError(ErrorCode.InvalidRequest, "title 为空");
+                throwValidError(projectId, parentId);
+                const body: Task & { parentId?: string } = { title, projectId, parentId };
+                if (args.content) body.content = args.content as string;
+                if (args.dueDate) body.dueDate = args.dueDate as string;
+                if (args.priority !== undefined) body.priority = args.priority as number;
+                const response: AxiosResponse = await dida365Api.post("/task", body);
+                return {
+                    content: [{ type: "text", text: `子任务创建成功: ${JSON.stringify(response.data, null, 2)}` }],
+                };
+            }
+            case "get_all_tasks": {
+                const tasks = await getAllProjectsWithTasks();
+                return {
+                    content: [{ type: "text", text: `全部任务 (${tasks.length} 条): ${JSON.stringify(tasks, null, 2)}` }],
+                };
+            }
+            case "search_tasks": {
+                const searchTerm = args.searchTerm as string;
+                if (!searchTerm) throw new McpError(ErrorCode.InvalidRequest, "searchTerm 为空");
+                const tasks = await getAllProjectsWithTasks();
+                const matched = tasks.filter((t) => taskMatchesSearch(t, searchTerm));
+                return {
+                    content: [{ type: "text", text: `搜索 "${searchTerm}" 命中 (${matched.length} 条): ${JSON.stringify(matched, null, 2)}` }],
+                };
+            }
+            case "get_overdue_tasks": {
+                const tasks = await getAllProjectsWithTasks();
+                const overdue = tasks.filter(isTaskOverdue);
+                return {
+                    content: [{ type: "text", text: `已过期任务 (${overdue.length} 条): ${JSON.stringify(overdue, null, 2)}` }],
+                };
+            }
+            case "get_tasks_due_today": {
+                const tasks = await getAllProjectsWithTasks();
+                const due = tasks.filter(isTaskDueToday);
+                return {
+                    content: [{ type: "text", text: `今日到期任务 (${due.length} 条): ${JSON.stringify(due, null, 2)}` }],
+                };
+            }
+            case "get_tasks_due_tomorrow": {
+                const tasks = await getAllProjectsWithTasks();
+                const due = tasks.filter((t) => isTaskDueInDays(t, 1));
+                return {
+                    content: [{ type: "text", text: `明日到期任务 (${due.length} 条): ${JSON.stringify(due, null, 2)}` }],
+                };
+            }
+            case "get_tasks_due_in_days": {
+                const days = args.days as number;
+                if (typeof days !== "number" || days < 0) {
+                    throw new McpError(ErrorCode.InvalidRequest, "days 必须是 >= 0 的数字");
+                }
+                const tasks = await getAllProjectsWithTasks();
+                const due = tasks.filter((t) => isTaskDueInDays(t, days));
+                return {
+                    content: [{ type: "text", text: `${days} 天后到期任务 (${due.length} 条): ${JSON.stringify(due, null, 2)}` }],
+                };
+            }
+            case "get_tasks_due_this_week": {
+                const tasks = await getAllProjectsWithTasks();
+                const today = startOfUtcDay(new Date());
+                const weekFromToday = new Date(today.getTime() + 7 * 86400_000);
+                const due = tasks.filter((t) => {
+                    if (!t.dueDate || t.status === 2) return false;
+                    const d = parseDidaDate(t.dueDate);
+                    if (!d) return false;
+                    const dayOnly = startOfUtcDay(d);
+                    return dayOnly.getTime() >= today.getTime() && dayOnly.getTime() <= weekFromToday.getTime();
+                });
+                return {
+                    content: [{ type: "text", text: `本周到期任务 (${due.length} 条): ${JSON.stringify(due, null, 2)}` }],
+                };
+            }
+            case "get_tasks_by_priority": {
+                const priorityId = args.priorityId as number;
+                if (!PRIORITY_VALUES.has(priorityId)) {
+                    throw new McpError(ErrorCode.InvalidRequest, `priorityId 必须是 0/1/3/5 之一, 收到: ${priorityId}`);
+                }
+                const tasks = await getAllProjectsWithTasks();
+                const filtered = tasks.filter((t) => (t.priority ?? 0) === priorityId);
+                return {
+                    content: [{ type: "text", text: `优先级 ${priorityId} 任务 (${filtered.length} 条): ${JSON.stringify(filtered, null, 2)}` }],
+                };
+            }
+            case "get_engaged_tasks": {
+                const tasks = await getAllProjectsWithTasks();
+                const engaged = tasks.filter((t) => (t.priority ?? 0) === 5 || isTaskOverdue(t) || isTaskDueToday(t));
+                return {
+                    content: [{ type: "text", text: `engaged 任务 (${engaged.length} 条): ${JSON.stringify(engaged, null, 2)}` }],
+                };
+            }
+            case "get_next_tasks": {
+                const tasks = await getAllProjectsWithTasks();
+                const next = tasks.filter((t) => (t.priority ?? 0) === 3 || isTaskDueInDays(t, 1));
+                return {
+                    content: [{ type: "text", text: `next 任务 (${next.length} 条): ${JSON.stringify(next, null, 2)}` }],
+                };
+            }
+            case "batch_create_tasks": {
+                const rawTasks = args.tasks as Array<Record<string, any>>;
+                if (!Array.isArray(rawTasks) || rawTasks.length === 0) {
+                    throw new McpError(ErrorCode.InvalidRequest, "tasks 必须是非空数组");
+                }
+                const created: any[] = [];
+                const failed: Array<{ index: number; error: string }> = [];
+                for (let i = 0; i < rawTasks.length; i++) {
+                    const t = rawTasks[i];
+                    const validationError = validateTaskInput(t);
+                    if (validationError) {
+                        failed.push({ index: i, error: validationError });
+                        continue;
+                    }
+                    try {
+                        const body: Task = { title: t.title, projectId: t.projectId };
+                        if (t.content) body.content = t.content;
+                        if (t.dueDate) body.dueDate = t.dueDate;
+                        if (t.priority !== undefined) body.priority = t.priority;
+                        const resp: AxiosResponse = await dida365Api.post("/task", body);
+                        created.push(resp.data);
+                    } catch (e) {
+                        const msg = axios.isAxiosError(e)
+                            ? `API 失败 (${e.response?.status}): ${e.response?.data?.message || e.message}`
+                            : (e instanceof Error ? e.message : String(e));
+                        failed.push({ index: i, error: msg });
+                    }
+                }
+                return {
+                    content: [{ type: "text", text: `批量创建完成: 成功 ${created.length} 失败 ${failed.length}\n${JSON.stringify({ created, failed }, null, 2)}` }],
+                };
+            }
             default:
                 throw new McpError(
                     ErrorCode.MethodNotFound,
@@ -639,6 +905,105 @@ function throwValidError(projectId : string,taskId : string){
     if(!projectId&&!taskId) throw new McpError(ErrorCode.InvalidRequest,"projectId 和 taskId 为空")
     if(!projectId) throw new McpError(ErrorCode.InvalidRequest,"projectId 为空")
     if(!taskId) throw new McpError(ErrorCode.InvalidRequest,"taskId 为空")
+}
+
+// ============ 13 个新工具共享 helper ============
+
+// 合法 priority 值（Dida365 不支持其他值）
+const PRIORITY_VALUES = new Set<number>([0, 1, 3, 5]);
+
+// 解析 Dida365 的 dueDate 字符串。OpenAPI 返回格式为 "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
+// （如 "2025-06-24T14:30:00.000+0000"），JS Date 原生不解析 "+0000" 形式的时区
+// （需要 "+00:00" 或 "Z"），所以做一次 regex 兼容。
+function parseDidaDate(s: string): Date | null {
+    if (!s) return null;
+    // +0000 -> +00:00，-0800 -> -08:00
+    const normalized = s.replace(/([+-])(\d{2})(\d{2})$/, "$1$2:$3");
+    const d = new Date(normalized);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+// 取一个 Date 的 UTC 0 点（用于日期级别比较）
+function startOfUtcDay(d: Date): Date {
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+// 已过期：dueDate < now（全时间戳比较），且 status != 已完成
+// NOTE: 保留 Python 版的全时间戳比较行为（vs date-only 不一致是已知差异）
+function isTaskOverdue(t: Task): boolean {
+    if (!t.dueDate || t.status === 2) return false;
+    const d = parseDidaDate(t.dueDate);
+    if (!d) return false;
+    return d.getTime() < Date.now();
+}
+
+// 今日到期：dueDate 的 UTC 日期 == 今日 UTC 日期
+// NOTE: 跨时区用户（如 +0800 用户的 "今天 23:00"）在 UTC 已是次日，这是 Python 版的已知 silent bug
+function isTaskDueToday(t: Task): boolean {
+    if (!t.dueDate || t.status === 2) return false;
+    const d = parseDidaDate(t.dueDate);
+    if (!d) return false;
+    return startOfUtcDay(d).getTime() === startOfUtcDay(new Date()).getTime();
+}
+
+// N 天后到期：精确日期匹配（不是 <= N 天的范围）
+function isTaskDueInDays(t: Task, days: number): boolean {
+    if (!t.dueDate || t.status === 2) return false;
+    const d = parseDidaDate(t.dueDate);
+    if (!d) return false;
+    const target = new Date(startOfUtcDay(new Date()).getTime() + days * 86400_000);
+    return startOfUtcDay(d).getTime() === target.getTime();
+}
+
+// 子串匹配 task.title / task.content / task.items[*].title（不区分大小写）
+// NOTE: items 是 checklist 子项，不是 parentId 关联的子任务，跟 Python 行为一致
+function taskMatchesSearch(t: Task, term: string): boolean {
+    const lower = term.toLowerCase();
+    if ((t.title || "").toLowerCase().includes(lower)) return true;
+    if ((t.content || "").toLowerCase().includes(lower)) return true;
+    for (const item of t.items || []) {
+        if ((item.title || "").toLowerCase().includes(lower)) return true;
+    }
+    return false;
+}
+
+// batch_create_tasks 单条校验
+function validateTaskInput(t: Record<string, any>): string | null {
+    if (!t || typeof t !== "object") return "task 不是对象";
+    if (!t.title || typeof t.title !== "string") return "title 必须是非空字符串";
+    if (!t.projectId || typeof t.projectId !== "string") return "projectId 必须是非空字符串";
+    if (t.priority !== undefined && !PRIORITY_VALUES.has(t.priority)) {
+        return `priority 必须是 0/1/3/5 之一，收到: ${t.priority}`;
+    }
+    if (t.dueDate !== undefined) {
+        if (typeof t.dueDate !== "string" || !parseDidaDate(t.dueDate)) {
+            return `dueDate 必须是合法 ISO 时间字符串，收到: ${t.dueDate}`;
+        }
+    }
+    return null;
+}
+
+// 拿到所有未关闭项目下的所有任务（N+1 串行调用）
+// 单个项目失败不影响其他项目（per-project try/catch 隔离）
+async function getAllProjectsWithTasks(): Promise<Task[]> {
+    const projResp: AxiosResponse<ProjectListResponse | Project[]> = await dida365Api.get("/project");
+    // dida365 /project 直接返回数组（不是 {projects: [...]}，跟 ListResponse 类型描述有出入）
+    const projects: Project[] = Array.isArray(projResp.data)
+        ? (projResp.data as Project[])
+        : ((projResp.data as ProjectListResponse).projects || []);
+    const allTasks: Task[] = [];
+    for (const p of projects) {
+        if (!p.id || p.closed === true) continue;
+        try {
+            const r: AxiosResponse = await dida365Api.get(`/project/${p.id}/data`);
+            const tasks = (r.data?.tasks as Task[]) || [];
+            allTasks.push(...tasks);
+        } catch (e) {
+            // 单个项目失败：用 stderr 记录（不影响整体）
+            console.error(`[getAllProjectsWithTasks] project ${p.id} fetch failed:`, e instanceof Error ? e.message : e);
+        }
+    }
+    return allTasks;
 }
 
 // 启动服务器
