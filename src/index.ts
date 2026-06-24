@@ -528,7 +528,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
             case "update_task": {
                 const taskId = args.taskId as string;
-                const updateData: Partial<Task> = {};
+                const updateData: Partial<Task> & { id: string } = { id: taskId };
 
                 if (args.title) updateData.title = args.title as string;
                 if (args.content) updateData.content = args.content as string;
@@ -536,7 +536,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 if (args.priority !== undefined) updateData.priority = args.priority as number;
                 if (args.status !== undefined) updateData.status = args.status as number;
 
-                const response: AxiosResponse = await dida365Api.put(`/task/${taskId}`, updateData);
+                const response: AxiosResponse = await dida365Api.post(`/task/${taskId}`, updateData);
 
                 return {
                     content: [

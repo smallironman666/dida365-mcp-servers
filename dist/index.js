@@ -458,7 +458,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }
             case "update_task": {
                 const taskId = args.taskId;
-                const updateData = {};
+                const updateData = { id: taskId };
                 if (args.title)
                     updateData.title = args.title;
                 if (args.content)
@@ -469,7 +469,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                     updateData.priority = args.priority;
                 if (args.status !== undefined)
                     updateData.status = args.status;
-                const response = await dida365Api.put(`/task/${taskId}`, updateData);
+                const response = await dida365Api.post(`/task/${taskId}`, updateData);
                 return {
                     content: [
                         {
